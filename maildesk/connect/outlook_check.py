@@ -15,16 +15,16 @@ TEST_FOLDER = "Maildesk-테스트"  # 이 이름의 폴더만 읽는다
 MAX_SHOW = 50
 
 
-def find_test_folder(ns):
-    """Outlook에 연결된 각 계정의 최상위 폴더 목록에서 테스트 폴더를 이름으로 찾는다.
+def find_test_folder(ns, name=TEST_FOLDER):
+    """Outlook에 연결된 각 계정의 최상위 폴더 목록에서 지정한 이름의 폴더를 찾는다.
     (계정이 여러 개라도) 다른 폴더는 '이름'만 비교하고, 그 안의 메일은 열지 않는다."""
     found = []
     for store_root in ns.Folders:  # 계정(메일함)별 최상위
         for f in store_root.Folders:
-            if f.Name == TEST_FOLDER:
+            if f.Name == name:
                 found.append(f)
     if len(found) > 1:
-        print(f"주의: '{TEST_FOLDER}' 폴더가 {len(found)}개 있습니다. 첫 번째를 사용합니다.")
+        print(f"주의: '{name}' 폴더가 {len(found)}개 있습니다. 첫 번째를 사용합니다.")
     return found[0] if found else None
 
 

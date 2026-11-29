@@ -17,7 +17,7 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
-from llm import SCHEMA, build_system, build_user, failed, postprocess
+from llm import DEFAULT_ROLE, SCHEMA, build_system, build_user, failed, make_schema, postprocess
 
 CLASSIFIER_VERSION = "cli-v1"
 TASK = "표준입력으로 받은 메일 1건을 시스템 지시에 따라 분류하고 JSON 스키마에 맞춰 답하세요."
@@ -68,9 +68,11 @@ def call_claude(exe, system, task, stdin_text, schema, workdir, effort="medium",
 
 
 class CLIClassifier:
-    def __init__(self, label_rules, reference_time, effort="medium", model=None, timeout=300):
+    def __init__(self, label_rules, reference_time, effort="medium", model=None, timeout=300,
+                 role=DEFAULT_ROLE, custom_schema=False):
+        self.schema = make_schema(label_rules) if custom_schema else SCHEMA
         self.exe = find_claude()
-        self.system = build_system(label_rules, reference_time)
+        self.system = build_system(label_rules, reference_time, role)
         self.effort = effort
         self.model = model
         self.timeout = timeout
@@ -80,7 +82,7 @@ class CLIClassifier:
         self.est_cost = 0.0
 
     def classify(self, mail):
-        res = call_claude(self.exe, self.system, TASK, build_user(mail), SCHEMA, self.workdir,
+        res = call_claude(self.exe, self.system, TASK, build_user(mail), self.schema, self.workdir,
                           self.effort, self.model, self.timeout)
         if "result" not in res and "_error" in res:
             return failed(res["_error"])

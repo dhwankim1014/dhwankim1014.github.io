@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>평소 방식 처리 시간 기록</title>
+<style>
+:root { --bg:#f5f6f8; --panel:#fff; --line:#e2e5ea; --text:#1d2330; --muted:#667085; --accent:#2f5496; --green:#1e7b4a; --green-soft:#e3f4ea; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --bg:#14171c; --panel:#1c2028; --line:#2c323d; --text:#e6e9ef; --muted:#9aa3b2; --accent:#8fb0ef; --green:#7fd6a4; --green-soft:#1d3428; } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 "Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 6px; }
+.muted { color: var(--muted); font-size: 13px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin: 16px 0; }
+.clock { font-size: 44px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 6px 0 14px; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+select, button { font: inherit; padding: 8px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; min-width: 140px; }
+button:disabled { opacity: .45; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; }
+th { color: var(--muted); font-size: 12px; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--green-soft); color: var(--green); }
+</style>
+</head>
+<body>
+<main>
+  <h1>평소 방식 처리 시간 기록 (기준 기간)</h1>
+  <p class="muted">Maildesk 없이 평소처럼 Outlook에서 업무 메일을 처리하면서 시간만 잽니다. 메일 제목·내용은 여기에 적지 않습니다.</p>
+
+  <div class="card">
+    <div class="row"><label>메일 유형 <select id="cat"></select></label>
+      <label><input type="checkbox" id="replied"> 답장·처리까지 했음</label></div>
+    <div class="clock" id="clock">0초</div>
+    <div class="row">
+      <button class="primary" id="startBtn">메일 처리 시작</button>
+      <button class="primary" id="doneBtn" disabled>처리 완료</button>
+      <button id="pauseBtn" disabled>멈춤</button>
+      <button id="cancelBtn" disabled>취소</button>
+    </div>
+    <p class="muted">메일을 열어 읽기 시작할 때 [메일 처리 시작], 답장을 보내거나 처리를 마치면 [처리 완료]. 중간에 다른 일을 하면 [멈춤].</p>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><b>기록 <span class="tag" id="summary"></span></b>
+      <button id="exportBtn">CSV 내려받기</button></div>
+    <table id="table"></table>
+  </div>
+</main>
+<script>
+const CATS = /*__CATS__*/[];
+const KEY = "maildesk-baseline-v1";
+let rec = []; try { rec = JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(rec)); } catch (e) {} };
+const post = (r) => { try { fetch("/log", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(r) }).catch(() => {}); } catch (e) {} };
+const $ = (s) => document.querySelector(s);
+const fmt = (ms) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`; };
+$("#cat").innerHTML = CATS.map((c) => `<option>${c}</option>`).join("");
+let acc = 0, start = null;
+const now = () => acc + (start ? Date.now() - start : 0);
+function ui() {
+  const running = start !== null, active = running || acc > 0;
+  $("#startBtn").disabled = active; $("#doneBtn").disabled = !active; $("#cancelBtn").disabled = !active;
+  $("#pauseBtn").disabled = !active; $("#pauseBtn").textContent = running ? "멈춤" : "다시 시작";
+  $("#clock").textContent = fmt(now());
+}
+$("#startBtn").onclick = () => { acc = 0; start = Date.now(); ui(); };
+$("#pauseBtn").onclick = () => { if (start) { acc += Date.now() - start; start = null; } else start = Date.now(); ui(); };
+$("#cancelBtn").onclick = () => { acc = 0; start = null; ui(); };
+$("#doneBtn").onclick = () => {
+  const r = { type: "done", mode: "baseline", cat1: $("#cat").value === "참고·광고" ? "참고·알림" : "업무", cat2: $("#cat").value,
+              replied: $("#replied").checked, seconds: Math.round(now() / 1000), at: new Date().toISOString() };
+  rec.push(r); save(); post(r); acc = 0; start = null; $("#replied").checked = false; ui(); table();
+};
+function table() {
+  const avg = rec.length ? rec.reduce((s, r) => s + r.seconds, 0) / rec.length : 0;
+  $("#summary").textContent = rec.length ? `${rec.length}건 · 1건 평균 ${fmt(avg * 1000)}` : "아직 없음";
+  $("#table").innerHTML = `<tr><th>완료 시각</th><th>유형</th><th>답장·처리</th><th>처리 시간</th></tr>` +
+    rec.slice().reverse().map((r) => `<tr><td>${new Date(r.at).toLocaleString("ko-KR")}</td><td>${r.cat2}</td><td>${r.replied ? "예" : "아니요"}</td><td>${fmt(r.seconds * 1000)}</td></tr>`).join("");
+}
+$("#exportBtn").onclick = () => {
+  const csv = "﻿완료 시각,유형,답장·처리,처리 시간(초)\r\n" + rec.map((r) => [r.at, r.cat2, r.replied ? "예" : "아니요", r.seconds].join(",")).join("\r\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "평소방식_처리시간.csv"; a.click();
+};
+setInterval(() => { if (start) $("#clock").textContent = fmt(now()); }, 500);
+ui(); table();
+</script>
+</body>
+</html>

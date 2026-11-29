@@ -153,12 +153,18 @@ td a { color: var(--accent); cursor: pointer; text-decoration: underline; }
     <p class="caveat">알림 규칙(가정): 기한 지남 / 오늘 마감 / 기한 임박(1영업일 이내) / 회신 필요 메일 미답변 24시간 초과 / AI가 '사람 확인 필요'로 표시. 실제 업무 규정에 맞춰 조정해야 합니다.</p>
   </section>
   <section id="eval" class="view">
-    <div class="section">
+    <div class="section" id="timingSection" style="display:none">
+      <h2>처리 시간 기록 <span class="tag" id="timingSummary"></span></h2>
+      <p class="caveat" style="margin:0 0 8px">'처리 완료'를 누른 메일만 기록됩니다. 기록은 이 PC의 pilot_data/timing.jsonl 에도 저장됩니다.</p>
+      <div class="btns" style="margin-bottom:8px"><button class="btn" id="exportTiming">처리 시간 CSV 내려받기</button></div>
+      <div class="tablewrap"><table id="timingTable"></table></div>
+    </div>
+    <div class="section" id="accSection">
       <h2>분류 정확도: 규칙 기반 vs AI</h2>
       <div class="tablewrap"><table id="accTable"></table></div>
       <p class="caveat" id="evalCaveat"></p>
     </div>
-    <div class="section">
+    <div class="section" id="kpiSection">
       <h2>업무상 중요한 실수</h2>
       <div class="tablewrap"><table id="kpiTable"></table></div>
     </div>
@@ -176,13 +182,35 @@ td a { color: var(--accent); cursor: pointer; text-decoration: underline; }
 const DATA = /*__DATA__*/null;
 const FIELD_LABEL = { cat1: "1차 분류", cat2: "2차 분류", reply_needed: "회신 필요", urgency: "긴급도",
   due_date: "기한", items: "품번·수량", request_summary: "요청 요약" };
-const CAT1 = ["업무", "참고·알림", "광고·기타"];
-const CAT2 = ["견적요청", "납기문의", "납품일정", "주문·변경", "일반문의", "-"];
+const PILOT = DATA.mode === "pilot";
+const CAT1 = (DATA.cats && DATA.cats.cat1) || ["업무", "참고·알림", "광고·기타"];
+const CAT2 = (DATA.cats && DATA.cats.cat2) || ["견적요청", "납기문의", "납품일정", "주문·변경", "일반문의", "-"];
 
 // ── 저장소 (이 브라우저에만, 실패해도 화면은 동작) ──
-const KEY = "maildesk-v1";
+const KEY = PILOT ? "maildesk-pilot-v1" : "maildesk-v1";
 function loadState() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
-let state = Object.assign({ edits: {}, reviewed: {}, log: [], status: {}, drafts: {}, checks: {} }, loadState());
+let state = Object.assign({ edits: {}, reviewed: {}, log: [], status: {}, drafts: {}, checks: {}, timing: {} }, loadState());
+state.timing = state.timing || {};
+
+// ── 파일럿: 처리 시간 기록 (메일을 연 순간부터 '처리 완료'까지, 다른 메일로 옮기거나 '멈춤'이면 정지) ──
+function post(rec) {
+  if (!DATA.logEndpoint) return;
+  try { fetch(DATA.logEndpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rec) }).catch(() => {}); } catch (e) {}
+}
+const timer = { id: null, start: null };
+function tget(id) { return state.timing[id] || (state.timing[id] = { ms: 0, done: false }); }
+function pauseTimer() {
+  if (timer.id && timer.start) { tget(timer.id).ms += Date.now() - timer.start; timer.start = null; saveState(); }
+}
+function startTimer(id) {
+  pauseTimer(); timer.id = id;
+  if (PILOT && !tget(id).done) timer.start = Date.now();
+}
+function elapsed(id) {
+  const t = state.timing[id]; if (!t) return 0;
+  return t.ms + (timer.id === id && timer.start ? Date.now() - timer.start : 0);
+}
+const fmtSec = (ms) => { const s = Math.round(ms / 1000); return s >= 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s}초`; };
 function saveState() { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} }
 
 const $ = (s) => document.querySelector(s);
@@ -229,6 +257,7 @@ function renderList() {
     const tags = [p.cat1 === "업무" ? `<span class="tag blue">${esc(p.cat2)}</span>` : `<span class="tag">${esc(p.cat1)}</span>`];
     if (p.due_date) tags.push(`<span class="tag">${fmtDue(p.due_date)}</span>`);
     t.forEach((a) => tags.push(`<span class="tag ${/지남|오늘/.test(a) ? "red" : "amber"}">${esc(a)}</span>`));
+    if (PILOT && state.timing[m.id] && state.timing[m.id].done) tags.push(`<span class="tag green">처리 완료 ${fmtSec(state.timing[m.id].ms)}</span>`);
     if (state.edits[m.id]) tags.push(`<span class="tag amber">수정됨</span>`);
     else if (state.reviewed[m.id]) tags.push(`<span class="tag green">확인함</span>`);
     return `<div class="item ${current === m.id ? "sel" : ""}" data-id="${m.id}">
@@ -255,9 +284,14 @@ function renderSide() {
   if (!current) { $("#side").innerHTML = ""; return; }
   const id = current, ai = preds[id], f = final(id), rule = DATA.rulePreds[id];
   const sel = (name, opts) => `<select data-f="${name}">${opts.map((o) => `<option ${f[name] === o ? "selected" : ""}>${o}</option>`).join("")}</select>`;
-  const ruleDiff = ["cat1", "cat2", "reply_needed", "urgency", "due_date"].filter((k) => (rule[k] ?? null) !== (ai[k] ?? null));
+  const ruleDiff = rule ? ["cat1", "cat2", "reply_needed", "urgency", "due_date"].filter((k) => (rule[k] ?? null) !== (ai[k] ?? null)) : [];
   const warn = (ai.checks || []).map((c) => `<div class="warn">⚠ ${esc(c)}</div>`).join("");
-  let html = `<div><h3>AI 판단 <span class="tag ${ai.confidence === "높음" ? "green" : "amber"}">확신도 ${esc(ai.confidence)}</span>
+  const td = state.timing[id] && state.timing[id].done;
+  let html = PILOT ? `<div class="reason" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <b id="clock">${td ? "처리 완료" : "처리 중"} ${fmtSec(elapsed(id))}</b>
+      ${td ? `<button class="btn" id="undoneBtn">완료 취소</button>` : `<button class="btn primary" id="doneBtn">이 메일 처리 완료</button><button class="btn" id="pauseBtn">${timer.start ? "멈춤" : "다시 시작"}</button>`}
+      <span>메일을 연 순간부터 '처리 완료'까지 시간이 기록돼요 (Outlook에서 답장 쓰는 시간 포함).</span></div>` : "";
+  html += `<div><h3>AI 판단 <span class="tag ${ai.confidence === "높음" ? "green" : "amber"}">확신도 ${esc(ai.confidence)}</span>
       ${ai.needs_review ? '<span class="tag amber">사람 확인 필요</span>' : ""}</h3>
     <div class="grid2">
       <label>1차 분류</label>${sel("cat1", CAT1)}
@@ -270,8 +304,8 @@ function renderSide() {
     </div></div>
     ${warn}
     <div class="reason">AI가 적은 이유: ${esc((ai.reasons || [])[0] || "")}</div>
-    <div class="compare">규칙 기반 분류기: ${esc(rule.cat1)} / ${esc(rule.cat2)} / 회신 ${esc(rule.reply_needed)} / 긴급 ${esc(rule.urgency)}
-      ${ruleDiff.length ? `<span class="diff">— AI와 다른 항목: ${ruleDiff.map((k) => FIELD_LABEL[k]).join(", ")}</span>` : "— AI와 같음"}</div>
+    ${rule ? `<div class="compare">규칙 기반 분류기: ${esc(rule.cat1)} / ${esc(rule.cat2)} / 회신 ${esc(rule.reply_needed)} / 긴급 ${esc(rule.urgency)}
+      ${ruleDiff.length ? `<span class="diff">— AI와 다른 항목: ${ruleDiff.map((k) => FIELD_LABEL[k]).join(", ")}</span>` : "— AI와 같음"}</div>` : ""}
     <div class="btns"><button class="btn primary" id="confirmBtn">AI 판단 맞음 (확인)</button>
       <button class="btn" id="saveBtn" disabled>수정 저장</button><span class="saved" id="savedMsg"></span></div>`;
   html += renderDrafts(id);
@@ -299,6 +333,23 @@ function renderDrafts(id) {
 }
 function bindSide(id) {
   const inputs = $("#side").querySelectorAll("[data-f]");
+  if (PILOT) {
+    const p = preds[id];
+    const done = $("#doneBtn"), pause = $("#pauseBtn"), undone = $("#undoneBtn");
+    if (done) done.onclick = () => {
+      pauseTimer(); const t = tget(id); t.done = true; t.doneAt = new Date().toISOString();
+      state.status[id] = "완료"; saveState();
+      post({ type: "done", mode: "maildesk", id, cat1: final(id).cat1, cat2: final(id).cat2, seconds: Math.round(t.ms / 1000),
+             edited_fields: Object.keys(state.edits[id] || {}).length, draft_edited: !!(state.drafts[id] && state.drafts[id].text), at: t.doneAt });
+      renderSide(); renderList(); renderTasks(); renderEval();
+    };
+    if (pause) pause.onclick = () => { if (timer.start && timer.id === id) pauseTimer(); else startTimer(id); renderSide(); };
+    if (undone) undone.onclick = () => {
+      const t = tget(id); t.done = false; delete state.status[id]; saveState();
+      post({ type: "undone", mode: "maildesk", id, at: new Date().toISOString() });
+      startTimer(id); renderSide(); renderList(); renderTasks(); renderEval();
+    };
+  }
   const ai = preds[id];
   const valueOf = (el) => el.dataset.f === "items" ? parseItems(el.value) : (el.value || null);
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -314,6 +365,7 @@ function bindSide(id) {
     inputs.forEach((el) => { const v = valueOf(el); if (!same(v, ai[el.dataset.f])) edits[el.dataset.f] = v; });
     const now = new Date().toISOString();
     Object.keys(edits).forEach((k) => state.log.push({ id, field: k, ai: ai[k] ?? null, human: edits[k], at: now }));
+    post({ type: "edit", mode: "maildesk", id, fields: Object.keys(edits), at: now });
     if (Object.keys(edits).length) state.edits[id] = edits; else delete state.edits[id];
     state.reviewed[id] = now; saveState();
     $("#savedMsg").textContent = Object.keys(edits).length ? `수정 ${Object.keys(edits).length}개 저장` : "AI 판단으로 되돌림";
@@ -321,6 +373,7 @@ function bindSide(id) {
   };
   $("#confirmBtn").onclick = () => {
     state.reviewed[id] = new Date().toISOString(); delete state.edits[id]; saveState();
+    post({ type: "confirm", mode: "maildesk", id, at: state.reviewed[id] });
     renderSide(); renderList(); renderEval(); $("#savedMsg").textContent = "확인 완료";
   };
   const d = DATA.drafts[id];
@@ -353,7 +406,9 @@ function bindSide(id) {
     state.checks[id] = state.checks[id] || {}; state.checks[id][c.dataset.k] = c.checked; saveState();
   });
 }
-function select(id) { current = id; renderList(); renderReader(); renderSide(); }
+function select(id) { startTimer(id); current = id; renderList(); renderReader(); renderSide(); }
+setInterval(() => { const c = document.getElementById("clock"); if (c && current && timer.start) c.textContent = `처리 중 ${fmtSec(elapsed(current))}`; }, 1000);
+window.addEventListener("beforeunload", pauseTimer);
 function renderInbox() { renderFilters(); renderList(); renderReader(); renderSide(); }
 
 // ── 할 일 ──
@@ -380,13 +435,28 @@ function renderTasks() {
 }
 
 // ── 검증 ──
+function renderTiming() {
+  const rows = mails.filter((m) => state.timing[m.id] && state.timing[m.id].done)
+    .map((m) => ({ m, t: state.timing[m.id], p: final(m.id) }))
+    .sort((a, b) => (b.t.doneAt || "").localeCompare(a.t.doneAt || ""));
+  const avg = rows.length ? rows.reduce((s, r) => s + r.t.ms, 0) / rows.length : 0;
+  $("#timingSummary").textContent = rows.length ? `처리 완료 ${rows.length}건 · 1건 평균 ${fmtSec(avg)}` : "아직 기록 없음";
+  $("#timingTable").innerHTML = `<tr><th>완료 시각</th><th>메일</th><th>유형</th><th class="num">처리 시간</th><th>AI 판단 수정</th></tr>` +
+    (rows.map((r) => `<tr><td>${new Date(r.t.doneAt).toLocaleString("ko-KR")}</td><td>${esc(r.m.subject)}</td><td>${esc(r.p.cat1)} / ${esc(r.p.cat2)}</td>
+      <td class="num">${fmtSec(r.t.ms)}</td><td>${state.edits[r.m.id] ? Object.keys(state.edits[r.m.id]).map((k) => FIELD_LABEL[k] || k).join(", ") : "없음"}</td></tr>`).join("")
+      || `<tr><td colspan="5" class="compare">메일함에서 메일을 열고 '이 메일 처리 완료'를 누르면 기록돼요.</td></tr>`);
+}
 function renderEval() {
   const e = DATA.eval;
+  if (PILOT) { $("#timingSection").style.display = ""; renderTiming(); }
+  if (!e) { $("#accSection").style.display = "none"; $("#kpiSection").style.display = "none"; }
+  else {
   $("#accTable").innerHTML = `<tr><th>항목</th><th class="num">규칙 기반 (${e.rule.name})</th><th class="num">AI (${e.ai.name})</th></tr>` +
     e.fields.map(([f, label]) => `<tr><td>${label}</td><td class="num">${e.rule.acc[f]}/${e.n} (${Math.round(e.rule.acc[f] / e.n * 100)}%)</td><td class="num">${e.ai.acc[f]}/${e.n} (${Math.round(e.ai.acc[f] / e.n * 100)}%)</td></tr>`).join("");
   $("#evalCaveat").textContent = e.caveat;
   $("#kpiTable").innerHTML = `<tr><th>지표</th><th class="num">규칙 기반</th><th class="num">AI</th></tr>` +
     Object.keys(e.rule.kpi).map((k) => `<tr><td>${k}</td><td class="num">${e.rule.kpi[k][0].length}/${e.rule.kpi[k][1]} ${e.rule.kpi[k][0].join(", ")}</td><td class="num">${e.ai.kpi[k][0].length}/${e.ai.kpi[k][1]} ${e.ai.kpi[k][0].join(", ")}</td></tr>`).join("");
+  }
   const reviewed = Object.keys(state.reviewed).length, edited = Object.keys(state.edits).length;
   $("#editRate").textContent = reviewed ? `검토 ${reviewed}건 중 수정 ${edited}건 (${Math.round(edited / reviewed * 100)}%)` : "아직 검토 기록 없음";
   $("#logTable").innerHTML = `<tr><th>시각</th><th>메일</th><th>항목</th><th>AI 값</th><th>사람 값</th></tr>` +
@@ -402,7 +472,14 @@ $("#exportTasks").onclick = () => download("maildesk_할일.csv", csv([["상태"
   ...DATA.tasks.map((t) => [state.status[t.id] || "미처리", t.id, t.urgency, t.due_date, t.company, t.contact, final(t.id).request_summary, itemsText(final(t.id).items).replace(/\n/g, "; "), t.alerts.join("; ")])]));
 $("#exportLog").onclick = () => download("maildesk_검토기록.csv", csv([["시각", "메일", "항목", "AI 값", "사람 값"],
   ...state.log.map((l) => [l.at, l.id, l.field, JSON.stringify(l.ai), JSON.stringify(l.human)])]));
-$("#resetLog").onclick = () => { if (confirm("이 브라우저에 저장된 수정·검토 기록을 모두 지울까요?")) { state = { edits: {}, reviewed: {}, log: [], status: {}, drafts: {}, checks: {} }; saveState(); renderInbox(); renderTasks(); renderEval(); } };
+$("#resetLog").onclick = () => { if (confirm("이 브라우저에 저장된 수정·검토 기록을 모두 지울까요?")) { state = { edits: {}, reviewed: {}, log: [], status: {}, drafts: {}, checks: {}, timing: {} }; saveState(); renderInbox(); renderTasks(); renderEval(); } };
+$("#exportTiming").onclick = () => download("maildesk_처리시간.csv", csv([["완료 시각", "메일", "1차 분류", "2차 분류", "처리 시간(초)", "AI 판단 수정 항목"],
+  ...mails.filter((m) => state.timing[m.id] && state.timing[m.id].done).map((m) => [state.timing[m.id].doneAt, m.subject, final(m.id).cat1, final(m.id).cat2,
+    Math.round(state.timing[m.id].ms / 1000), Object.keys(state.edits[m.id] || {}).join("; ")])]));
+if (PILOT) {
+  document.querySelector("header .sub").innerHTML = `실사용 파일럿 · 이 PC에서만 열리는 화면 (마지막 처리 <span id="refTime"></span>)`;
+  document.title = "Maildesk 파일럿";
+}
 $("#hideDone").onchange = renderTasks;
 
 function show(v) {

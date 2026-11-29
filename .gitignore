@@ -5,6 +5,10 @@ __pycache__/
 # 실행 기록·로그
 *.log
 
+# 실제 업무 메일 파일럿 데이터 — 원문이 들어 있으므로 절대 올리지 않음
+pilot_data/
+engine_data/
+
 # 이 PC에서만 쓰는 설정
 .claude/
 .vscode/
