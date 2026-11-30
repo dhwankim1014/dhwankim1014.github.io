@@ -1,6 +1,6 @@
 # 김동환 실무 포트폴리오
 
-영업지원·영업관리·구매·납기/납품·SCM 직무에 지원합니다.
+건국대학교 기계설계 석사과정생입니다. 반복 업무를 AI로 정리하고 결과를 검증합니다.
 
 [포트폴리오 사이트](https://dhwankim1014.github.io/) · [Maildesk 데모](https://dhwankim1014.github.io/maildesk/) · [LinkedIn](https://www.linkedin.com/in/%EB%8F%99%ED%99%98-%EA%B9%80-018a8b416/)
 
