@@ -76,7 +76,7 @@ footer { padding: 32px 0 48px; font-size: 13px; color: var(--muted); border-top:
 </head>
 <body>
 <nav><div class="wrap"><b>김동환</b>
-  <div class="links"><a href="#about">소개</a><a href="#credentials">자격증</a><a href="#projects">AI 프로젝트</a><a href="#contact">연락</a></div>
+  <div class="links"><a href="#about">소개</a><a href="#credentials">자격증</a><a href="#projects">프로젝트</a><a href="#contact">연락</a></div>
 </div></nav>
 
 <main class="wrap">
@@ -115,8 +115,43 @@ footer { padding: 32px 0 48px; font-size: 13px; color: var(--muted); border-top:
 </section>
 
 <section id="projects">
-  <h2>AI 프로젝트</h2>
-  <p class="lead">받은 메일에서 회신과 할 일을 정리하고, 실험 데이터를 보고용으로 정리하는 두 가지 프로젝트입니다.</p>
+  <h2>프로젝트</h2>
+  <p class="lead">석사 연구의 공정 조건별 계측 신호 분석과 메일 업무 자동화 프로젝트입니다.</p>
+
+  <div class="project" id="zno">
+    <span class="badge green">석사 연구 · 실측 데이터</span>
+    <h3>ZnO 나노로드 성장 시간에 따른 출력 분석</h3>
+    <p>강한 펄스광(IPL)으로 ZnO 나노로드를 성장시킬 때 공정 시간을 늘리면 압전 나노발전기의 출력도 계속 증가할까요? 직접 측정한 전류에서 초기 5초를 포함할 때와 제외할 때의 실효값(RMS)을 비교했습니다.</p>
+    <div class="flow"><span>계측 CSV</span><i>→</i><span>Python 구간 분리</span><i>→</i><span>KNIME RMS·피크 계산</span><i>→</i><span>결과 대조</span></div>
+    <figure style="margin:20px 0;padding:16px;border-radius:12px;background:var(--bg)">
+      <figcaption><b>IPL 성장 시간별 RMS 전류 (nA)</b></figcaption>
+      <div style="display:flex;gap:16px;margin:12px 0;font-size:13px"><span style="color:var(--muted)">■ 0–50초</span><span style="color:var(--accent)">■ 5–50초</span></div>
+      <div style="display:grid;grid-template-columns:3em 1fr;align-items:center;margin:10px 0;font-size:14px;font-variant-numeric:tabular-nums"><b>4분</b><div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--muted);height:10px;width:61.5%;border-radius:2px"></div>0.615</div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--accent);height:10px;width:54%;border-radius:2px"></div>0.540</div></div></div>
+<div style="display:grid;grid-template-columns:3em 1fr;align-items:center;margin:10px 0;font-size:14px;font-variant-numeric:tabular-nums"><b>8분</b><div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--muted);height:10px;width:62.7%;border-radius:2px"></div>0.627</div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--accent);height:10px;width:65.60000000000001%;border-radius:2px"></div>0.656</div></div></div>
+<div style="display:grid;grid-template-columns:3em 1fr;align-items:center;margin:10px 0;font-size:14px;font-variant-numeric:tabular-nums"><b>12분</b><div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--muted);height:10px;width:74%;border-radius:2px"></div>0.740</div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--accent);height:10px;width:73.8%;border-radius:2px"></div>0.738</div></div></div>
+<div style="display:grid;grid-template-columns:3em 1fr;align-items:center;margin:10px 0;font-size:14px;font-variant-numeric:tabular-nums"><b>16분</b><div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--muted);height:10px;width:73%;border-radius:2px"></div>0.730</div><div style="display:flex;align-items:center;gap:7px"><div style="background:var(--accent);height:10px;width:72%;border-radius:2px"></div>0.720</div></div></div>
+    </figure>
+    <p><b>두 구간 모두 12분에서 RMS가 가장 높았습니다.</b> 초기 5초를 제외하면 12분과 16분의 차이는 약 2.5%였습니다. 두 조건의 차이가 시편 간 편차보다 큰지 판단하려면 전극, PDMS 두께, 하중을 고정한 반복 실험이 필요합니다.</p>
+    <details style="margin-bottom:16px"><summary style="cursor:pointer">분석 방법과 검증 결과</summary>
+    <p>Python으로 파형 48,210행을 구간별로 나눈 뒤 KNIME에서 각 구간의 중앙값을 빼고 RMS와 절대 피크를 계산했습니다. 16개 신호 라벨과 2개 구간을 조합한 32행에서 Python과 KNIME의 최대 계산 차이는 3 × 10⁻¹⁴ 미만이었습니다. 일부 라벨은 같은 신호를 공유합니다.</p>
+    <p>오실로스코프 524,288행에서 Python으로 펄스 5개를 매칭하고 KNIME에서 채널 간 시간차를 계산했습니다. CH2 최저점이 여러 개일 때 첫 시각과 마지막 시각 중 어느 쪽을 택하느냐에 따라 시간차 중앙값은 1.430 ms에서 0.197 ms로 달라졌습니다.</p>
+    <p class="note">KNIME 5.3.3 Linux에서 8개 노드를 실행했습니다. 워크플로에는 구간별 실측값과 매칭한 피크 시각이 포함됩니다.</p></details>
+    <div class="btns"><button type="button" class="btn primary" style="cursor:pointer;font:inherit" id="get-knwf">KNIME 워크플로 다운로드</button><a class="btn" href="zno/condition_metrics.csv" download>분석 결과 CSV</a></div>
+    <script>
+    document.getElementById('get-knwf').onclick=async function(){
+      this.disabled=true;
+      try{
+        const response=await fetch('zno/ProcessQA.knwf.b64');
+        if(!response.ok) throw Error();
+        const raw=atob(await response.text());
+        if(raw.length!==1646738) throw Error();
+        const a=document.createElement('a');
+        a.href=URL.createObjectURL(new Blob([Uint8Array.from(raw,c=>c.charCodeAt(0))],{type:'application/octet-stream'}));
+        a.download='ProcessQA.knwf';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      }catch(e){this.textContent='다운로드 다시 시도';}finally{this.disabled=false;}
+    };
+    </script>
+  </div>
 
   <div class="project">
     <span class="badge green">테스트 폴더 검증</span>
@@ -158,11 +193,7 @@ footer { padding: 32px 0 48px; font-size: 13px; color: var(--muted); border-top:
     </div>
   </div>
 
-  <div class="project">
-    <span class="badge amber">준비 중</span>
-    <h3>연구 데이터 정리 자동화</h3>
-    <p>실험 CSV를 정리하고 지표를 계산합니다. 그래프 형식을 통일하고 결과를 검증해 보고하는 흐름을 준비 중입니다.</p>
-  </div>
+
 </section>
 
 <section id="contact">
